@@ -25,8 +25,6 @@ export function RunsExplorer({ initial }: { initial: { q: string; status: string
     const t = setTimeout(() => setDebouncedQ(q), 300);
     return () => clearTimeout(t);
   }, [q]);
-  useEffect(() => setQ(initial.q), [initial.q]);
-  useEffect(() => setPage(1), [debouncedQ, status, workflowId, from, to]);
 
   const params = new URLSearchParams({ page: String(page) });
   if (debouncedQ) params.set("q", debouncedQ);
@@ -43,8 +41,8 @@ export function RunsExplorer({ initial }: { initial: { q: string; status: string
   return (
     <div className="rounded-2xl border bg-card shadow-sm">
       <div className="grid gap-3 border-b p-4 sm:grid-cols-2 lg:grid-cols-6">
-        <Input className="lg:col-span-2" aria-label="Search by run id or workflow" placeholder="Search run id or workflow…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Filter by status" className={selectClass} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <Input className="lg:col-span-2" aria-label="Search by run id or workflow" placeholder="Search run id or workflow…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        <select aria-label="Filter by status" className={selectClass} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
           <option value="">All statuses</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
@@ -52,7 +50,7 @@ export function RunsExplorer({ initial }: { initial: { q: string; status: string
             </option>
           ))}
         </select>
-        <select aria-label="Filter by workflow" className={selectClass} value={workflowId} onChange={(e) => setWorkflowId(e.target.value)}>
+        <select aria-label="Filter by workflow" className={selectClass} value={workflowId} onChange={(e) => { setWorkflowId(e.target.value); setPage(1); }}>
           <option value="">All workflows</option>
           {(wfs?.workflows ?? []).map((w) => (
             <option key={w.id} value={w.id}>
@@ -60,9 +58,9 @@ export function RunsExplorer({ initial }: { initial: { q: string; status: string
             </option>
           ))}
         </select>
-        <Input type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <Input type="date" aria-label="From date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
         <div className="flex gap-2">
-          <Input type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Input type="date" aria-label="To date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
           {filtered && (
             <Button
               variant="ghost"
@@ -74,6 +72,7 @@ export function RunsExplorer({ initial }: { initial: { q: string; status: string
                 setWorkflowId("");
                 setFrom("");
                 setTo("");
+                setPage(1);
               }}
             >
               <X />

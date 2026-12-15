@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { STATUS_COLORS } from "@/components/status";
 
@@ -13,8 +13,7 @@ interface Day {
 }
 
 export function RunsOverTime({ days }: { days: Day[] }) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useHydrated();
   if (!mounted) return <div className="h-64" />;
   return (
     <div className="h-64" role="img" aria-label="Stacked bar chart of runs per day by status">
@@ -36,8 +35,7 @@ export function RunsOverTime({ days }: { days: Day[] }) {
 }
 
 export function StatusDonut({ distribution }: { distribution: Record<string, number> }) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useHydrated();
   const data = Object.entries(distribution).map(([name, value]) => ({ name, value }));
   const total = data.reduce((a, b) => a + b.value, 0);
   if (!mounted) return <div className="h-64" />;

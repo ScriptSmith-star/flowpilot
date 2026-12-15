@@ -49,6 +49,8 @@ export function RunDialog({ open, onOpenChange, endpoint, inputs, initial, title
 
   useEffect(() => {
     if (open) {
+      // This effect intentionally synchronizes a controlled dialog opening with fresh server-provided defaults.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setValues(toFormValues(inputs, initial));
       setErrors({});
     }

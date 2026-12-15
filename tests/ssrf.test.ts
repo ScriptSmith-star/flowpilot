@@ -8,9 +8,15 @@ describe("ssrf guard", () => {
   it.each(["8.8.8.8", "93.184.216.34", "172.32.0.1", "2606:4700:4700::1111"])("%s is public", (ip) => {
     expect(isPrivateIp(ip)).toBe(false);
   });
+  it.each(["192.0.2.1", "198.51.100.10", "203.0.113.4", "192.88.99.1", "2001:db8::1", "2002:7f00:1::1", "::ffff:7f00:1"])("%s is non-public and blocked", (ip) => {
+    expect(isPrivateIp(ip)).toBe(true);
+  });
   it("blocks localhost and non-http protocols", async () => {
     await expect(assertPublicUrl(new URL("http://localhost/x"))).rejects.toThrow(/Blocked/);
     await expect(assertPublicUrl(new URL("http://169.254.169.254/latest"))).rejects.toThrow(/Blocked/);
     await expect(assertPublicUrl(new URL("file:///etc/passwd"))).rejects.toThrow(/protocol/);
+  });
+  it("fails closed when DNS returns no addresses", async () => {
+    await expect(assertPublicUrl(new URL("https://example.com"), async () => [])).rejects.toThrow(/no addresses/);
   });
 });
