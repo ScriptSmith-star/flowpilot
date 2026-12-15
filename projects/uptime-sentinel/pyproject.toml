@@ -1,0 +1,9 @@
+[project]
+name = "northstar-uptime-sentinel"
+version = "1.0.0"
+description = "Local uptime monitor with concurrent probes and JSON API"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.unittest]
+start-directory = "tests"

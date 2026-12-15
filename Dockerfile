@@ -6,6 +6,9 @@ RUN npm ci
 
 FROM node:22-alpine AS build
 WORKDIR /app
+ARG MARKETLENS_URL=http://127.0.0.1:8051
+ARG NORTHSTAR_URL=http://127.0.0.1:8052
+ENV MARKETLENS_URL=$MARKETLENS_URL NORTHSTAR_URL=$NORTHSTAR_URL
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build

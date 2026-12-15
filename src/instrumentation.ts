@@ -1,5 +1,9 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  if (process.env.NODE_ENV === "development" && !process.env.DATABASE_URL) {
+    console.info("[flowpilot] DATABASE_URL is unset; database workflows are disabled, but the portfolio demos remain available.");
+    return;
+  }
   try {
     const { recoverStuckRuns } = await import("@/lib/db/queries");
     const n = await recoverStuckRuns();

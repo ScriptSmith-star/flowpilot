@@ -127,6 +127,13 @@ describe("errors & safety", () => {
     expect((r.step("a").output as { data: unknown }).data).toEqual({ hello: "world" });
   });
 
+  it("caps HTTP response bodies to protect the runner from unbounded payloads", async () => {
+    const fetchImpl = (async () => new Response("x".repeat(1_048_577), { status: 200 })) as typeof fetch;
+    const r = await run(wf({ name: "t", steps: [{ id: "a", name: "A", type: "http_request", config: { url: "https://api.example.com/large" } }] }), {}, { fetchImpl, lookup: async () => [{ address: "93.184.216.34", family: 4 }] });
+    expect(r.status).toBe("failed");
+    expect(r.step("a").error?.code).toBe("RESPONSE_TOO_LARGE");
+  });
+
   it("times out slow steps", async () => {
     const r = await run(wf({ name: "t", steps: [{ id: "a", name: "A", type: "http_request", config: { url: "internal:/api/demo/slow?ms=2000" }, timeoutMs: 100 }] }));
     expect(r.status).toBe("failed");

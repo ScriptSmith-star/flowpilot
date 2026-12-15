@@ -1,5 +1,6 @@
 import { Activity, AlertTriangle, CheckCircle2, Timer } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { DashboardCharts } from "@/components/dashboard-charts-wrap";
 import { OnboardingBanner } from "@/components/onboarding-banner";
 import { RunsTable } from "@/components/runs-table";
@@ -7,7 +8,6 @@ import { formatDuration } from "@/lib/format";
 import { PageHeader, Panel } from "@/components/ui-bits";
 import { WorkflowCard } from "@/components/workflow-card";
 import { buttonVariants } from "@/components/ui/button";
-import { getDashboardStats, listWorkflows } from "@/lib/db/queries";
 import { SEED_WORKFLOWS } from "@/lib/seed/workflows";
 import { cn } from "@/lib/utils";
 import type { WorkflowBody } from "@/lib/validation/workflow";
@@ -28,6 +28,8 @@ function Kpi({ icon, label, value, hint, tone }: { icon: React.ReactNode; label:
 }
 
 export default async function DashboardPage() {
+  if (!process.env.DATABASE_URL) redirect("/portfolio");
+  const { getDashboardStats, listWorkflows } = await import("@/lib/db/queries");
   const [stats, workflows] = await Promise.all([getDashboardStats(), listWorkflows()]);
   const seedIds = new Set(SEED_WORKFLOWS.map((w) => w.id));
   const ranWorkflow = stats.recent.some((r) => !r.id.startsWith("run_seed_"));
