@@ -1,0 +1,31 @@
+date,order_id,product,quantity,unit_price,region
+2026-11-01,ORD-1001,Desk Lamp,2,39.50,Amsterdam
+2026-11-01,ORD-1002,Canvas Tote,3,18.00,Rotterdam
+2026-11-02,ORD-1003,Desk Lamp,1,39.50,Utrecht
+2026-11-02,ORD-1004,Field Notebook,5,8.50,Amsterdam
+2026-11-03,ORD-1005,Ceramic Mug,2,24.00,Rotterdam
+2026-11-04,ORD-1006,Canvas Tote,1,18.00,Amsterdam
+2026-11-05,ORD-1007,Desk Lamp,3,39.50,The Hague
+2026-11-06,ORD-1008,Field Notebook,4,8.50,Utrecht
+2026-11-07,ORD-1009,Ceramic Mug,3,24.00,Amsterdam
+2026-11-08,ORD-1010,Canvas Tote,2,18.00,Rotterdam
+2026-11-09,ORD-1011,Desk Lamp,1,39.50,Amsterdam
+2026-11-10,ORD-1012,Field Notebook,6,8.50,The Hague
+2026-11-11,ORD-1013,Ceramic Mug,1,24.00,Utrecht
+2026-11-12,ORD-1014,Canvas Tote,4,18.00,Amsterdam
+2026-11-13,ORD-1015,Desk Lamp,2,39.50,Rotterdam
+2026-11-14,ORD-1016,Field Notebook,3,8.50,Amsterdam
+2026-11-15,ORD-1017,Ceramic Mug,2,24.00,The Hague
+2026-11-16,ORD-1018,Canvas Tote,5,18.00,Utrecht
+2026-11-17,ORD-1019,Desk Lamp,2,39.50,Amsterdam
+2026-11-18,ORD-1020,Field Notebook,7,8.50,Rotterdam
+2026-11-19,ORD-1021,Ceramic Mug,3,24.00,Amsterdam
+2026-11-20,ORD-1022,Canvas Tote,3,18.00,The Hague
+2026-11-21,ORD-1023,Desk Lamp,1,39.50,Utrecht
+2026-11-22,ORD-1024,Field Notebook,4,8.50,Amsterdam
+2026-11-23,ORD-1025,Ceramic Mug,2,24.00,Rotterdam
+2026-11-24,ORD-1026,Canvas Tote,2,18.00,Amsterdam
+2026-11-25,ORD-1027,Desk Lamp,3,39.50,The Hague
+2026-11-26,ORD-1028,Field Notebook,5,8.50,Utrecht
+2026-11-27,ORD-1029,Ceramic Mug,1,24.00,Amsterdam
+2026-11-28,ORD-1030,Canvas Tote,4,18.00,Rotterdam

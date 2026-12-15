@@ -1,7 +1,9 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
-const databaseUrl = process.env.DATABASE_URL;
+// The production build only needs a Pool instance to analyze server modules; it never connects.
+// Keep the runtime requirement strict while allowing `npm run build` without production secrets.
+const databaseUrl = process.env.DATABASE_URL ?? (process.env.NEXT_PHASE === "phase-production-build" ? "postgresql://postgres:postgres@127.0.0.1:5432/flowpilot_build" : undefined);
 
 if (!databaseUrl) {
   throw new Error("DATABASE_URL is required");

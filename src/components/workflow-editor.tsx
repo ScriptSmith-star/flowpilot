@@ -471,25 +471,27 @@ export function WorkflowEditor({ workflowId, initial, embedded }: { workflowId?:
   const [saving, setSaving] = useState<null | "save" | "test">(null);
   const [savedId, setSavedId] = useState(workflowId);
   const [runTarget, setRunTarget] = useState<{ id: string; inputs: InputField[] } | null>(null);
-  const lastGood = useRef<Draft>(initialDraft);
+  const [draft, setDraft] = useState<Draft>(initialDraft);
 
   const analysis = useMemo(() => analyze(text), [text]);
-  const draft = useMemo<Draft>(() => {
-    try {
-      const v = JSON.parse(text);
-      if (v && typeof v === "object" && !Array.isArray(v)) lastGood.current = normalize(v);
-    } catch {
-      /* keep last valid draft */
-    }
-    return lastGood.current;
-  }, [text]);
-
   const commit: Commit = (mutate) => {
     const next = structuredClone(draft);
     mutate(next);
+    setDraft(next);
     setText(JSON.stringify(next, null, 2));
     setRefIssues(null);
   };
+
+  function updateJson(value: string) {
+    setText(value);
+    setRefIssues(null);
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) setDraft(normalize(parsed as Record<string, unknown>));
+    } catch {
+      // Keep the last valid form-builder draft while the JSON is being edited.
+    }
+  }
 
   function addTemplate(t: (typeof TEMPLATES)[number]) {
     commit((d) => void d.steps.push(t.make(uniqueId(t.key === "http" ? "fetchData" : t.key === "notify" ? "notifyTeam" : t.key === "condition" ? "checkCondition" : "transformData", d.steps))));
@@ -575,7 +577,7 @@ export function WorkflowEditor({ workflowId, initial, embedded }: { workflowId?:
         </TabsList>
         <TabsContent value="json">
           <div className="overflow-hidden rounded-2xl border">
-            <CodeMirror value={text} height="520px" theme={resolvedTheme === "dark" ? "dark" : "light"} extensions={jsonExtensions} onChange={(v) => { setText(v); setRefIssues(null); }} basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: true }} aria-label="Workflow definition JSON" />
+            <CodeMirror value={text} height="520px" theme={resolvedTheme === "dark" ? "dark" : "light"} extensions={jsonExtensions} onChange={updateJson} basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: true }} aria-label="Workflow definition JSON" />
           </div>
         </TabsContent>
         <TabsContent value="form">
