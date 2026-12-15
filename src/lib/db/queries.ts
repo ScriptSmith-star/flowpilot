@@ -81,19 +81,23 @@ export interface WorkflowListItem extends WorkflowRow {
 }
 
 export async function listWorkflows(): Promise<WorkflowListItem[]> {
-  const rows = await db.select().from(workflows).orderBy(workflows.createdAt);
-  const recent = await db
-    .select({ id: runs.id, workflowId: runs.workflowId, status: runs.status, createdAt: runs.createdAt })
-    .from(runs)
-    .orderBy(desc(runs.createdAt))
-    .limit(1000);
-  return rows.map((r) => {
-    const mine = recent.filter((x) => x.workflowId === r.id);
+  const [rows, counts, latestRuns] = await Promise.all([
+    db.select().from(workflows).orderBy(workflows.createdAt),
+    db.select({ workflowId: runs.workflowId, runCount: count() }).from(runs).groupBy(runs.workflowId),
+    db
+      .selectDistinctOn([runs.workflowId], { id: runs.id, workflowId: runs.workflowId, status: runs.status, createdAt: runs.createdAt })
+      .from(runs)
+      .orderBy(runs.workflowId, desc(runs.createdAt)),
+  ]);
+  const countByWorkflow = new Map(counts.map((row) => [row.workflowId, Number(row.runCount)]));
+  const lastRunByWorkflow = new Map(latestRuns.map((row) => [row.workflowId, row]));
+  return rows.map((row) => {
+    const latest = lastRunByWorkflow.get(row.id);
     return {
-      ...r,
-      stepCount: ((r.definition as WorkflowBody).steps ?? []).length,
-      lastRun: mine[0] ? { id: mine[0].id, status: mine[0].status, createdAt: mine[0].createdAt } : null,
-      runCount: mine.length,
+      ...row,
+      stepCount: ((row.definition as WorkflowBody).steps ?? []).length,
+      lastRun: latest ? { id: latest.id, status: latest.status, createdAt: latest.createdAt } : null,
+      runCount: countByWorkflow.get(row.id) ?? 0,
     };
   });
 }
@@ -120,9 +124,12 @@ export async function listRuns(f: RunFilters) {
   if (f.from) conds.push(gte(runs.createdAt, f.from));
   if (f.to) conds.push(lte(runs.createdAt, f.to));
   const where = conds.length ? and(...conds) : undefined;
-  const pageSize = Math.min(100, Math.max(1, f.pageSize ?? 15));
-  const page = Math.max(1, f.page ?? 1);
+  const requestedSize = Number.isFinite(f.pageSize) ? Math.trunc(f.pageSize!) : 15;
+  const pageSize = Math.min(100, Math.max(1, requestedSize));
+  const requestedPage = Number.isFinite(f.page) ? Math.max(1, Math.trunc(f.page!)) : 1;
   const [{ total }] = await db.select({ total: count() }).from(runs).where(where);
+  const totalCount = Number(total);
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(totalCount / pageSize)));
   const rows = await db
     .select(runSummaryColumns)
     .from(runs)
@@ -130,7 +137,7 @@ export async function listRuns(f: RunFilters) {
     .orderBy(desc(runs.createdAt))
     .limit(pageSize)
     .offset((page - 1) * pageSize);
-  return { runs: rows as RunSummary[], total: Number(total), page, pageSize };
+  return { runs: rows as RunSummary[], total: totalCount, page, pageSize };
 }
 
 export async function getRun(id: string): Promise<RunRow | null> {
@@ -174,29 +181,31 @@ export async function insertRunWithSteps(p: {
   trigger: string;
   rerunOfRunId?: string | null;
 }) {
-  await db.insert(runs).values({
-    id: p.id,
-    workflowId: p.workflowId,
-    workflowName: p.workflow.name,
-    workflowVersion: p.workflowVersion,
-    workflowSnapshot: p.workflow,
-    status: "queued",
-    input: p.input,
-    trigger: p.trigger,
-    rerunOfRunId: p.rerunOfRunId ?? null,
+  await db.transaction(async (tx) => {
+    await tx.insert(runs).values({
+      id: p.id,
+      workflowId: p.workflowId,
+      workflowName: p.workflow.name,
+      workflowVersion: p.workflowVersion,
+      workflowSnapshot: p.workflow,
+      status: "queued",
+      input: p.input,
+      trigger: p.trigger,
+      rerunOfRunId: p.rerunOfRunId ?? null,
+    });
+    await tx.insert(stepRuns).values(
+      p.workflow.steps.map((s, i) => ({
+        id: newId("sr"),
+        runId: p.id,
+        stepId: s.id,
+        name: s.name,
+        type: s.type,
+        position: i,
+        status: "pending",
+        maxAttempts: s.retry?.maxAttempts ?? 1,
+      })),
+    );
   });
-  await db.insert(stepRuns).values(
-    p.workflow.steps.map((s, i) => ({
-      id: newId("sr"),
-      runId: p.id,
-      stepId: s.id,
-      name: s.name,
-      type: s.type,
-      position: i,
-      status: "pending",
-      maxAttempts: s.retry?.maxAttempts ?? 1,
-    })),
-  );
 }
 
 /** Postgres-backed EngineStore: every engine state change is persisted immediately. */
@@ -249,8 +258,11 @@ export async function addOutbox(m: { runId: string; to: string; subject: string;
   return { id };
 }
 
-export async function listOutbox(page = 1, pageSize = 30) {
+export async function listOutbox(requestedPage = 1, requestedSize = 30) {
+  const pageSize = Math.min(100, Math.max(1, Number.isFinite(requestedSize) ? Math.trunc(requestedSize) : 30));
   const [{ total }] = await db.select({ total: count() }).from(outbox);
+  const totalCount = Number(total);
+  const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? Math.trunc(requestedPage) : 1), Math.max(1, Math.ceil(totalCount / pageSize)));
   const rows = await db
     .select({
       id: outbox.id,
@@ -266,7 +278,7 @@ export async function listOutbox(page = 1, pageSize = 30) {
     .orderBy(desc(outbox.createdAt))
     .limit(pageSize)
     .offset((page - 1) * pageSize);
-  return { messages: rows, total: Number(total), page, pageSize };
+  return { messages: rows, total: totalCount, page, pageSize };
 }
 
 /* ------------------------------ dashboard ------------------------------ */

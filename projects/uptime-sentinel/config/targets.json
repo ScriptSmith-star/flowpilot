@@ -1,0 +1,4 @@
+[
+  {"name": "Healthy demo service", "url": "http://127.0.0.1:8052/demo/healthy"},
+  {"name": "Degraded demo service", "url": "http://127.0.0.1:8052/demo/degraded"}
+]

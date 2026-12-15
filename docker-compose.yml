@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: flowpilot
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: localdev
+    volumes:
+      - flowpilot-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d flowpilot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  marketlens:
+    build: ./projects/sales-insights
+    ports:
+      - "8051:8051"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8051/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  northstar:
+    build: ./projects/uptime-sentinel
+    ports:
+      - "8052:8052"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8052/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      args:
+        MARKETLENS_URL: http://marketlens:8051
+        NORTHSTAR_URL: http://northstar:8052
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://postgres:localdev@db:5432/flowpilot
+      AUTO_SEED: "true"
+      PORT: "3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      marketlens:
+        condition: service_healthy
+      northstar:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  flowpilot-data:

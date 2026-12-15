@@ -1,3 +1,5 @@
+import { Agent } from "undici";
+import { isIP } from "node:net";
 import { httpConfigSchema } from "@/lib/validation/workflow";
 import { StepError } from "../errors";
 import { INTERNAL_PREFIX, internalFetch } from "../internal";
@@ -6,12 +8,46 @@ import { assertPublicUrl } from "../ssrf";
 import type { EngineServices } from "../types";
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MAX_RESPONSE_BYTES = 1_048_576;
+
+async function readResponseText(response: Response): Promise<string> {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new StepError(`Response exceeded the ${MAX_RESPONSE_BYTES / 1024} KB size limit`, "RESPONSE_TOO_LARGE", false);
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new StepError(`Response exceeded the ${MAX_RESPONSE_BYTES / 1024} KB size limit`, "RESPONSE_TOO_LARGE", false);
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+interface SafeResponse {
+  response: Response;
+  dispose: () => Promise<void>;
+}
 
 async function safeFetch(
   startUrl: string,
   init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal },
   services: EngineServices,
-): Promise<Response> {
+): Promise<SafeResponse> {
   let url: URL;
   try {
     url = new URL(startUrl);
@@ -22,17 +58,34 @@ async function safeFetch(
   let method = init.method;
   let body = init.body;
   for (let hop = 0; hop <= 5; hop++) {
-    await assertPublicUrl(url, services.lookup);
+    const addresses = await assertPublicUrl(url, services.lookup);
+    let dispatcher: Agent | undefined;
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    if (!services.fetchImpl && !isIP(host)) {
+      // Pin the transport to the exact public DNS answers we just checked. Without
+      // this, a second DNS lookup by fetch can be raced with a rebinding response.
+      dispatcher = new Agent({
+        connect: {
+          lookup: (_hostname, options, callback) => {
+            if (options.all) callback(null, addresses);
+            else callback(null, addresses[0].address, addresses[0].family);
+          },
+        },
+      });
+    }
     let res: Response;
     try {
-      res = await doFetch(url, { method, headers: init.headers, body, signal: init.signal, redirect: "manual" });
+      res = await doFetch(url, { method, headers: init.headers, body, signal: init.signal, redirect: "manual", ...(dispatcher ? { dispatcher } : {}) } as RequestInit & { dispatcher?: Agent });
     } catch (e) {
+      await dispatcher?.close().catch(() => undefined);
       if (init.signal.aborted) throw e;
       const cause = (e as { cause?: { code?: string; message?: string } }).cause;
       throw new StepError(`Network error: ${cause?.code ?? cause?.message ?? (e as Error).message}`, "NETWORK_ERROR", true);
     }
     const loc = res.headers.get("location");
     if (REDIRECTS.has(res.status) && loc) {
+      await res.body?.cancel().catch(() => undefined);
+      await dispatcher?.close().catch(() => undefined);
       url = new URL(loc, url);
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST")) {
         method = "GET";
@@ -40,7 +93,7 @@ async function safeFetch(
       }
       continue;
     }
-    return res;
+    return { response: res, dispose: async () => { await dispatcher?.close().catch(() => undefined); } };
   }
   throw new StepError("Too many redirects", "TOO_MANY_REDIRECTS", false);
 }
@@ -65,8 +118,16 @@ registerStep({
       }
     }
     const init = { method, headers, body, signal: ctx.signal };
-    const res = url.startsWith(INTERNAL_PREFIX) ? await internalFetch(url, init) : await safeFetch(url, init, ctx.services);
-    const text = await res.text();
+    const safe = url.startsWith(INTERNAL_PREFIX)
+      ? { response: await internalFetch(url, init), dispose: async () => {} }
+      : await safeFetch(url, init, ctx.services);
+    const { response: res, dispose } = safe;
+    let text: string;
+    try {
+      text = await readResponseText(res);
+    } finally {
+      await dispose();
+    }
     ctx.log(`${method} ${url} → ${res.status} ${res.statusText} in ${Date.now() - started}ms`);
     if (!res.ok) {
       const snippet = text.length > 300 ? `${text.slice(0, 300)}…` : text;

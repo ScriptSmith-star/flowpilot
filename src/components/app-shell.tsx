@@ -1,15 +1,17 @@
 "use client";
 
-import { BookOpen, Inbox, LayoutDashboard, Menu, Moon, Play, Plus, Search, Sun, Workflow, X, History } from "lucide-react";
+import { BookOpen, Inbox, LayoutDashboard, Menu, Moon, Play, Plus, Search, Sun, Workflow, X, History, PanelsTopLeft } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/portfolio", label: "Portfolio overview", icon: PanelsTopLeft },
   { href: "/workflows", label: "Workflows", icon: Workflow },
   { href: "/runs", label: "Runs", icon: History },
   { href: "/outbox", label: "Outbox", icon: Inbox },
@@ -18,8 +20,7 @@ const NAV = [
 
 function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useHydrated();
   const dark = mounted && resolvedTheme === "dark";
   return (
     <Button variant="ghost" size="icon" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setTheme(dark ? "light" : "dark")}>
@@ -34,7 +35,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
 
-  useEffect(() => setOpen(false), [pathname]);
 
   const nav = (
     <nav aria-label="Main" className="flex flex-col gap-1 px-3">
@@ -44,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link
             key={n.href}
             href={n.href}
+            onClick={() => setOpen(false)}
             aria-current={active ? "page" : undefined}
             className={cn(
               "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors",

@@ -16,9 +16,35 @@ export function jsonError(status: number, code: string, message: string, details
   return Response.json({ error: { code, message, ...(details !== undefined ? { details } : {}) } }, { status });
 }
 
+const MAX_JSON_BODY_BYTES = 1_048_576;
+
 export async function readJson(req: Request): Promise<unknown> {
+  const declaredLength = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_JSON_BODY_BYTES) {
+    throw new ApiError(413, "BODY_TOO_LARGE", `Request body exceeds ${MAX_JSON_BODY_BYTES / 1024} KB`);
+  }
+  let text = "";
+  if (req.body) {
+    const reader = req.body.getReader();
+    const decoder = new TextDecoder();
+    let bytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > MAX_JSON_BODY_BYTES) {
+          await reader.cancel().catch(() => undefined);
+          throw new ApiError(413, "BODY_TOO_LARGE", `Request body exceeds ${MAX_JSON_BODY_BYTES / 1024} KB`);
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+    } finally {
+      reader.releaseLock();
+    }
+  }
   try {
-    const text = await req.text();
     return text ? JSON.parse(text) : {};
   } catch {
     throw new ApiError(400, "INVALID_JSON", "Request body is not valid JSON");
@@ -34,7 +60,7 @@ export function route<A extends unknown[]>(fn: (...args: A) => Promise<Response>
       if (e instanceof ApiError) return jsonError(e.status, e.code, e.message, e.details);
       if (e instanceof ZodError) return jsonError(400, "VALIDATION_ERROR", "Request validation failed", zodIssues(e));
       console.error("[api] unexpected error", e);
-      return jsonError(500, "INTERNAL_ERROR", e instanceof Error ? e.message : "Unexpected error");
+      return jsonError(500, "INTERNAL_ERROR", "An unexpected server error occurred");
     }
   };
 }
