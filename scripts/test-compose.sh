@@ -8,8 +8,10 @@ export BOOTSTRAP_ADMIN_EMAIL="compose-admin@example.test"
 export BOOTSTRAP_ADMIN_PASSWORD="compose-test-password-24-characters"
 export AUTH_COOKIE_SECURE="false"
 AUTH_COOKIE="$(mktemp)"
+CSRF_RESPONSE="$(mktemp)"
+LOGIN_RESPONSE="$(mktemp)"
 cleanup() {
-  rm -f "$AUTH_COOKIE"
+  rm -f "$AUTH_COOKIE" "$CSRF_RESPONSE" "$LOGIN_RESPONSE"
   docker compose down --volumes --remove-orphans || true
 }
 trap cleanup EXIT
@@ -73,11 +75,22 @@ for protected_path in /api/workflows /api/demo/echo; do
   fi
 done
 
-pre_auth_csrf="$(curl --fail --silent --show-error --cookie-jar "$AUTH_COOKIE" --cookie "$AUTH_COOKIE" http://127.0.0.1:3000/api/auth/csrf | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])')"
-curl --fail --silent --show-error --cookie-jar "$AUTH_COOKIE" --cookie "$AUTH_COOKIE" \
+csrf_status="$(curl --silent --show-error --output "$CSRF_RESPONSE" --write-out '%{http_code}' --cookie-jar "$AUTH_COOKIE" --cookie "$AUTH_COOKIE" -H 'origin: http://127.0.0.1:3000' http://127.0.0.1:3000/api/auth/csrf)"
+if [[ "$csrf_status" != "200" ]]; then
+  echo "GET /api/auth/csrf returned HTTP $csrf_status" >&2
+  cat "$CSRF_RESPONSE" >&2
+  exit 1
+fi
+pre_auth_csrf="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["csrfToken"])' "$CSRF_RESPONSE")"
+login_status="$(curl --silent --show-error --output "$LOGIN_RESPONSE" --write-out '%{http_code}' --cookie-jar "$AUTH_COOKIE" --cookie "$AUTH_COOKIE" \
   -H 'content-type: application/json' -H 'origin: http://127.0.0.1:3000' -H "x-csrf-token: $pre_auth_csrf" \
   --data "{\"email\":\"$BOOTSTRAP_ADMIN_EMAIL\",\"password\":\"$BOOTSTRAP_ADMIN_PASSWORD\"}" \
-  http://127.0.0.1:3000/api/auth/login >/dev/null
+  http://127.0.0.1:3000/api/auth/login)"
+if [[ "$login_status" != "200" ]]; then
+  echo "POST /api/auth/login returned HTTP $login_status" >&2
+  cat "$LOGIN_RESPONSE" >&2
+  exit 1
+fi
 csrf_token="$(csrf_from_jar)"
 if [[ -z "$csrf_token" ]]; then
   echo "Sign-in did not rotate the CSRF cookie" >&2
