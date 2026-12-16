@@ -8,7 +8,8 @@ if (!connectionString) throw new Error("DATABASE_URL is required to run the migr
 const client = new pg.Client({ connectionString });
 const MIGRATION_LOCK_ID = "202612150001";
 let locked = false;
-try {
+async function main() {
+  try {
   await client.connect();
   await client.query("SELECT pg_advisory_lock($1::bigint)", [MIGRATION_LOCK_ID]);
   locked = true;
@@ -22,3 +23,9 @@ try {
   if (locked) await client.query("SELECT pg_advisory_unlock($1::bigint)", [MIGRATION_LOCK_ID]).catch(() => undefined);
   await client.end().catch(() => undefined);
 }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
