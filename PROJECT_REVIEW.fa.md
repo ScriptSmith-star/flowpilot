@@ -1,45 +1,34 @@
-# ارزیابی نهایی نمونه‌کار
+# گزارش وضعیت و آمادگی FlowPilot
 
-**تاریخ:** ۱۵ دسامبر ۲۰۲۶ · **مبنای ارزیابی:** اجرای تست‌ها، typecheck، lint، build، بررسی مستقل نصب‌ها و اجرای زنده‌ی دو API پایتون و صفحه‌ی overview.
+**تاریخ گزارش:** ۱۵ دسامبر ۲۰۲۶
+**دامنه:** checkout محلی و تغییرات شاخه‌ی فعال؛ این گزارش تأیید CI یا گواهی امنیتی Production نیست.
 
-## نتیجه بر اساس امتیازبندی درخواستی
+## پیشرفت پیاده‌سازی
 
-| معیار | امتیاز | شواهد داخل repo |
-| --- | ---: | --- |
-| سه پروژه‌ی واقعی و قابل‌اجرا | **۱۵/۱۵** | FlowPilot + MarketLens + Northstar؛ دستور اجرای مستقل و Compose یک‌مرحله‌ای |
-| دمو، ویدئو و مستندات | **۱۵/۱۵** | صفحه‌ی `/portfolio` با iframeهای زنده، ویدئوی MP4 کپشن‌دار و README/runbook هر محصول |
-| Python، API و پردازش داده | **۱۵/۱۵** | دو سرویس Python 3.11 بدون dependency؛ CSV analytics، data validation و HTTP monitoring API |
-| تست خودکار و مدیریت خطا | **۱۵/۱۵** | ۸۲ تست Vitest + ۱۰ تست unittest، timeout/retry، خطاهای کنترل‌شده و CI |
-| GitHub مرتب و نصب مستقل | **۱۰/۱۰** | npm lockfile، Docker Compose، Dockerfile مستقل و اجرای بی‌نیاز از نصب پکیج برای Python |
-| تخمین زمان و محدوده | **۱۰/۱۰** | `SCOPE_ESTIMATES.fa.md` با تحویل و پذیرش و موارد خارج از محدوده |
-| پیشنهاد فنی روشن و اختصاصی | **۱۰/۱۰** | `TECHNICAL_PROPOSAL.fa.md` برای اتوماسیون دریافت لید تا CRM |
-| امنیت، محرمانگی و کنترل کیفیت | **۱۰/۱۰** | DNS pinning برای SSRF، محدودیت بدنه، عدم افشای exception، داده‌ی نمونه و quality workflow |
-| **جمع امتیاز نمونه‌کار** | **۱۰۰/۱۰۰** | همه‌ی آیتم‌های rubric در محدوده‌ی نمونه‌کار شاهد قابل‌بررسی دارند. |
+- احراز هویت با password hash مبتنی بر scrypt، session تصادفی و ذخیره‌ی digest در DB، cookieهای HttpOnly/SameSite و کنترل Origin برای درخواست‌های تغییردهنده افزوده شد.
+- bootstrap administrator فقط زمانی membership مدیریتی می‌گیرد که شناسه‌ی reserved، ایمیل و رمز موجود همگی با credentialهای bootstrap منطبق باشند؛ ایمیل متعلق به حساب دیگر باعث توقف امن startup می‌شود.
+- migration idempotent `drizzle/0001_auth_tenants.sql` هم برای دیتابیس تازه و هم برای جداول قبلی طراحی شده است؛ ستون tenant با مقدار `tenant_default` به داده‌های قبلی تخصیص می‌یابد و داده‌ی کسب‌وکار حذف/بازنویسی نمی‌شود. Docker پیش از اجرای Next migration را اجرا می‌کند.
+- APIهای workflow/run/outbox و صفحات workspace به session متصل‌اند؛ queryهای ذخیره‌شده با tenant جاری محدود شده‌اند. نقش admin برای مدیریت workflow، workspace و اعضا لازم است. UI ورود، خروج، ساخت/تعویض workspace و ایجاد اعضا افزوده شد.
+- وضعیت اجرا، seed و queryهای engine نیز tenant-aware شدند. indexهای ترکیبی برای فیلتر tenant اضافه شده‌اند.
 
-## وضعیت پروژه‌ها
+## شواهد تست محلی
 
-### FlowPilot
-پلتفرم Next.js/TypeScript/PostgreSQL برای ساخت Workflow، اجرای مرحله‌ای، مشاهده‌ی زنده، retry، cancellation، rerun و resume. برای اجرای کامل: `docker compose up --build`. Outbox عمداً شبیه‌سازی‌شده است. تاریخچه‌ی runها در PostgreSQL نگهداری می‌شود.
+آخرین اجرای کامل `npm run test:all` موفق بود: **۹۳ تست Vitest + ۱۰ unittest Python**، به‌علاوه‌ی TypeScript check، ESLint و Python compileall. `npm run build` نیز پس از تکمیل صفحات/APIهای auth و workspace موفق شد.
 
-### MarketLens
-سرویس Python مستقل برای اعتبارسنجی CSV، محاسبه‌ی شاخص‌های فروش و نمایش dashboard/API. دیتاست نمونه شامل **۳۰ تراکنش، ۸۷ واحد و €۱٬۶۴۹٫۵۰ درآمد** است. آزمون‌ها شامل محاسبات، بازه‌ی تاریخ، CSV خراب و پاسخ API می‌شوند.
+محیط sandbox روی Node **22.22.3** است، اما پروژه Node **24** را هدف می‌گیرد؛ اجرای محلی روی نسخه‌ی هدف نیازمند CI است. Docker/Compose و PostgreSQL در sandbox حاضر نیستند، بنابراین SQL migration، رفتار واقعی DB و smoke test Compose در این محیط اجرا نشده‌اند. CI برای Compose اکنون تست login/401، routeهای Python و بازیابی پس از restart را تعریف می‌کند؛ نتیجه‌ی CI هنوز باید تأیید شود.
 
-### Northstar
-پایشگر Python مستقل با probeهای هم‌زمان، timeout، history محدود و JSON status API. دو endpoint محلی demo باعث می‌شوند حالت سالم و ناسالم بدون اینترنت قابل‌مشاهده باشد. آزمون‌ها به شبکه‌ی عمومی وصل نمی‌شوند.
+## محدودیت‌ها و ریسک‌های باقی‌مانده
 
-## کنترل‌های اجراشده
+| حوزه | وضعیت فعلی | اقدام لازم پیش از استقرار حساس |
+| --- | --- | --- |
+| PostgreSQL migration و tenant isolation | SQL idempotent و query scoping پیاده‌سازی شده | اجرای migration روی دیتابیس خالی و نسخه‌ی موجود؛ آزمون منفی دسترسی میان tenantها روی PostgreSQL واقعی |
+| احراز هویت | login/logout، session و محافظت CSRF پایه، bootstrap امن و rate limit درون‌پردازه‌ای | بازبینی امنیتی، سیاست بازیابی/چرخش رمز و rate limiting پایدار در چند replica |
+| نقش‌ها و اعضا | نقش‌های admin/user؛ ساخت workspace و حساب عضو | حذف/تعلیق عضو و سیاست invite/تغییر نقش هنوز UI/API کامل ندارد؛ ارسال دعوت ایمیلی وجود ندارد |
+| Workerهای اجرا | workflowها در همان process اجرا می‌شوند | برای چند replica یا اجرای پایدار، queue/worker durable و idempotency عملیاتی لازم است |
+| Secrets و Outbox | Outbox صرفاً نمایشی است؛ credential manager وجود ندارد | secret encryption/redaction و اتصال واقعی provider فقط با طراحی و آزمون مستقل |
+| Expression sandbox | Worker محدود به زمان/حافظه و cancellation | Worker معادل sandbox سیستم‌عامل نیست؛ workload خصمانه بدون محدودسازی زیرساختی و بازبینی پذیرفته نشود |
+| Compose | Dockerfile اکنون migration را اجرا می‌کند؛ تست Compose به CI اضافه شده | اجرای موفق CI روی Node 24 و Docker، شامل داده‌ی قدیمی و restart، هنوز ثبت نشده |
 
-- `npm run test:all` — موفق: **۹۲ تست** (۸۲ Vitest + ۱۰ unittest)، typecheck و lint.
-- `npm run build` — موفق.
-- `npm audit` — صفر آسیب‌پذیری در dependencyهای production و development؛ یک advisory متوسطِ esbuild در ابزار build با override هدفمند رفع و audit کامل به CI اضافه شد.
-- هر دو داشبورد Python و endpointهای API از طریق proxy صفحه‌ی portfolio پاسخ دادند.
-- Northstar در اجرای زنده یک endpoint سالم و یکی ناسالم نشان داد.
-- فایل MP4 ویدیوی معرفی با کپشن و پوستر در `public/media/` قرار دارد.
+## نتیجه
 
-## مرز مهم استفاده
-
-امتیاز **۱۰۰/۱۰۰ مربوط به rubric نمونه‌کار** است، نه مجوز انتشار عمومی production. FlowPilot هنوز بدون authentication/RBAC و با worker درون‌پردازه‌ای/تک‌نمونه است؛ برای استفاده‌ی واقعی باید صف durable، کنترل هویت، مدیریت secret و تست integration با PostgreSQL اضافه شوند. Northstar برای URLهای config مورد اعتماد و اجرای محلی است و history آن در حافظه است. این محدودیت‌ها در صفحه‌ی overview، READMEها و پیشنهاد فنی پنهان نشده‌اند.
-
-## تخمین و پیشنهاد فنی
-
-مجموع تخمین MVP برای یک مهندس: **۱۶ تا ۲۱ روز کاری**. جزئیات در `SCOPE_ESTIMATES.fa.md` آمده است. پیشنهاد اختصاصی درباره‌ی پردازش لیدهای فروش، اتصال sandbox به CRM، idempotency و مسیر امن resume در `TECHNICAL_PROPOSAL.fa.md` قرار دارد.
+تغییرات این شاخه authentication و جداسازی tenant پایه را به برنامه وصل کرده‌اند و migration داده‌محافظ به مسیر اجرا اضافه شده است؛ بنابراین دیگر وضعیت قبلیِ «APIها بدون auth و scoping» صدق نمی‌کند. بااین‌حال تا وقتی migration روی PostgreSQL واقعی (هم دیتابیس خالی و هم داده‌ی قبلی)، آزمون cross-tenant و Compose smoke در CI موفق نشده، آمادگی Production یا امنیت کامل را ادعا نمی‌کنیم. FlowPilot همچنان single-instance/in-process است و برای workloadهای غیرقابل‌اعتماد یا استقرار چند replica آماده نیست.

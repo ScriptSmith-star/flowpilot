@@ -88,8 +88,8 @@ export async function executeRun(p: ExecuteRunParams): Promise<RunStatus> {
         attempt: 1,
         services,
         log,
-        resolve: (v) => resolveDeep(v, ctx),
-        evaluate: (e) => evaluateExpression(e, ctx),
+        resolve: (v) => resolveDeep(v, ctx, signal),
+        evaluate: (e) => evaluateExpression(e, ctx, signal),
       };
 
       let failure: Error | null = null;
@@ -105,7 +105,7 @@ export async function executeRun(p: ExecuteRunParams): Promise<RunStatus> {
           if (!parsed.success) {
             throw new StepError(`Invalid config: ${parsed.error.issues.map((i) => `${i.path.join(".") || "config"}: ${i.message}`).join("; ")}`, "INVALID_CONFIG", false);
           }
-          resolved = def.resolveConfig ? await def.resolveConfig(sctx, parsed.data) : await resolveDeep(parsed.data, ctx);
+          resolved = def.resolveConfig ? await def.resolveConfig(sctx, parsed.data) : await resolveDeep(parsed.data, ctx, signal);
           await store.updateStepRun(runId, step.id, { input: resolved });
           const final = def.configSchema.safeParse(resolved);
           if (!final.success) {
@@ -121,7 +121,13 @@ export async function executeRun(p: ExecuteRunParams): Promise<RunStatus> {
             isRetryable: (err) => !(err instanceof StepError) || err.retryable,
             fn: (attempt, attemptSignal) => {
               currentAttempt = attempt;
-              return def.execute({ ...sctx, attempt, signal: attemptSignal }, final.data);
+              return def.execute({
+                ...sctx,
+                attempt,
+                signal: attemptSignal,
+                resolve: (value) => resolveDeep(value, ctx, attemptSignal),
+                evaluate: (expression) => evaluateExpression(expression, ctx, attemptSignal),
+              }, final.data);
             },
             onAttemptStart: async (attempt) => {
               currentAttempt = attempt;
@@ -209,7 +215,7 @@ export async function executeRun(p: ExecuteRunParams): Promise<RunStatus> {
       status = anyFailed ? "partial" : "success";
       try {
         const out: Record<string, unknown> = {};
-        for (const [key, tpl] of Object.entries(workflow.output ?? {})) out[key] = await resolveTemplate(tpl, ctx);
+        for (const [key, tpl] of Object.entries(workflow.output ?? {})) out[key] = await resolveTemplate(tpl, ctx, signal);
         output = out;
       } catch (e) {
         status = "failed";

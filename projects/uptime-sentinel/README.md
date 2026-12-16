@@ -15,7 +15,7 @@ Open `http://127.0.0.1:8052`. Checks run immediately and then at a 60-second cad
 python3 -m uptime_sentinel.app --config /absolute/path/targets.json --port 8052 --interval 30 --timeout 2
 ```
 
-Interval must be 10–3600 seconds; per-target timeout must be 0.1–30 seconds. The API binds to `0.0.0.0` for preview/container compatibility; it should stay behind a trusted boundary because checks call the configured URLs. The config is local and trusted—not editable through the API. Do not expose the demo service publicly without adding authentication and egress policy.
+Interval must be 10–3600 seconds; per-target timeout must be 0.1–30 seconds. The standalone API binds to `127.0.0.1` by default. Docker overrides this with `--host 0.0.0.0` inside the private Compose network, while the published host port remains loopback-only. Checks call URLs from a local trusted config that is not editable through the API; do not publish the demo service publicly without authentication and egress policy.
 
 ## API
 

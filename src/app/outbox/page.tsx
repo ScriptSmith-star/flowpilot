@@ -3,12 +3,14 @@ import Link from "next/link";
 import { TimeAgo } from "@/components/status";
 import { EmptyState, PageHeader } from "@/components/ui-bits";
 import { listOutbox } from "@/lib/db/queries";
+import { requirePageSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Outbox" };
 
 export default async function OutboxPage() {
-  const { messages, total } = await listOutbox(1, 50);
+  const session = await requirePageSession();
+  const { messages, total } = await listOutbox(session.tenantId, 1, 50);
   return (
     <>
       <PageHeader title="Outbox" description={`${total} simulated message${total === 1 ? "" : "s"} produced by notify steps.`} />

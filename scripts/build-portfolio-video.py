@@ -160,7 +160,7 @@ def scene_delivery():
     im, d = base("Delivery / evidence", "A complete handoff.", "Scoped work. Repeatable setup. Visible trade-offs.", AMBER)
     rr(d, (722, 122, 1206, 556), PANEL, 24, LINE)
     label(d, (756, 157), "QUALITY GATES", GREEN, 13, True)
-    for i, item in enumerate(["92 automated tests", "Node + Python suites", "Type checks + lint", "Production build", "Privacy boundaries", "Runbooks + proposal"]):
+    for i, item in enumerate(["93 web + 10 Python tests", "Node + Python suites", "Types + lint verified", "Build gate configured", "Compose gate configured", "Documented limitations"]):
         y = 205 + i * 48
         d.ellipse((758, y + 2, 780, y + 24), fill=(31, 78, 65))
         label(d, (764, y + 2), "✓", GREEN, 14, True)
@@ -169,7 +169,7 @@ def scene_delivery():
     label(d, (60, 352), "One practical stack, two focused tools.", MUTED, 16)
     rr(d, (60, 445, 653, 512), (29, 37, 51), 13, LINE)
     label(d, (83, 468), "docker compose up --build", GREEN, 17, True, True)
-    label(d, (60, 575), "Honest boundary: single-tenant demo · no auth · worker in-process", AMBER, 12, True)
+    label(d, (60, 575), "Security: workspace login · tenant-scoped data · in-process worker", AMBER, 12, True)
     return im
 
 

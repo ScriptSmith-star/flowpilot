@@ -1,10 +1,10 @@
 # FlowPilot needs a LONG-RUNNING Node host: runs execute in-process after the HTTP response is sent.
-FROM node:22-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 ARG MARKETLENS_URL=http://127.0.0.1:8051
 ARG NORTHSTAR_URL=http://127.0.0.1:8052
@@ -13,10 +13,11 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000
-COPY --from=build /app ./
+COPY --from=build --chown=node:node /app ./
+USER node
 EXPOSE 3000
-# push the schema (idempotent), then start. The server seeds an empty database on boot.
-CMD ["sh", "-c", "npx drizzle-kit push --force && npm run start"]
+# Apply the explicit, data-preserving SQL migration before starting the server.
+CMD ["sh", "-c", "npm run db:migrate && npm run start"]

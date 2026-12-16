@@ -168,6 +168,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run the Northstar local uptime dashboard and API.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="JSON target file (default: config/targets.json)")
     parser.add_argument("--port", type=int, default=8052)
+    parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: loopback only)")
     parser.add_argument("--interval", type=int, default=60, help="Background check cadence in seconds (10-3600)")
     parser.add_argument("--timeout", type=float, default=3.0, help="Per-target timeout in seconds (0.1-30)")
     args = parser.parse_args()
@@ -179,7 +180,7 @@ def main() -> None:
         parser.error(str(error))
     stop = threading.Event()
     thread = threading.Thread(target=background_checks, args=(monitor, args.interval, stop), daemon=True)
-    server = make_server("0.0.0.0", args.port, create_app(monitor), server_class=ThreadedWSGIServer)
+    server = make_server(args.host, args.port, create_app(monitor), server_class=ThreadedWSGIServer)
     thread.start()
     LOG.info("Northstar ready at http://127.0.0.1:%s (targets: %s)", args.port, args.config)
     try:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveDeep, resolveTemplate, lookupPath } from "@/lib/engine/template";
+import { evaluateExpression, resolveDeep, resolveTemplate, lookupPath } from "@/lib/engine/template";
 import { parseTemplate } from "@/lib/validation/placeholders";
 import type { RunContext } from "@/lib/engine";
 
@@ -38,6 +38,24 @@ describe("template resolution", () => {
   it("reports invalid expressions and unterminated placeholders", async () => {
     await expect(resolveTemplate("{{ 1 + }}", ctx)).rejects.toThrow(/Invalid expression/);
     await expect(resolveTemplate("{{ input.n", ctx)).rejects.toThrow(/Unterminated/);
+  });
+  it("terminates resource-heavy expressions in the isolated worker", async () => {
+    await expect(evaluateExpression("$count($map([1..1000000], function($i) { $map([1..100], function($j) { $i * $j }) }))", ctx)).rejects.toMatchObject({
+      code: expect.stringMatching(/^EXPRESSION_(TIMEOUT|RESOURCE_LIMIT)$/),
+    });
+  });
+  it("stops the expression worker when the run is cancelled", async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 50);
+    try {
+      await expect(evaluateExpression("$count($map([1..1000000], function($i) { $map([1..100], function($j) { $i * $j }) }))", ctx, controller.signal)).rejects.toMatchObject({ code: "CANCELLED" });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  it("rejects expression contexts above the configured payload cap", async () => {
+    const largeContext: RunContext = { ...ctx, input: { payload: "x".repeat(2 * 1024 * 1024) } };
+    await expect(evaluateExpression("input.payload", largeContext)).rejects.toMatchObject({ code: "EXPRESSION_CONTEXT_TOO_LARGE" });
   });
   it("parses segments", () => {
     expect(parseTemplate("a{{ x }}b")).toEqual([

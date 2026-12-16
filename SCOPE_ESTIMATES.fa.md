@@ -22,7 +22,7 @@
 
 ## خارج از محدوده‌ی این نمونه‌کار
 
-- multi-tenancy، حساب کاربری، RBAC و SSO.
+- مدیریت self-service tenant/اعضا، SSO و RBAC پیشرفته (در این نسخه فقط نقش‌های admin/user پایه وجود دارد).
 - ارسال واقعی ایمیل/Slack؛ Outbox در FlowPilot نمایشی و شفاف است.
 - تضمین uptime واقعی یا history دائمی در Northstar؛ تاریخچه‌ی فعلی در حافظه است.
 - صف durable برای اجرای workflowها، مقیاس چند worker و SLA production.

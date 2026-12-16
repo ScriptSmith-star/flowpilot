@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: flowpilot
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: localdev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a URL-safe POSTGRES_PASSWORD in .env}
     volumes:
       - flowpilot-data:/var/lib/postgresql/data
     healthcheck:
@@ -12,11 +12,12 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+    restart: unless-stopped
 
   marketlens:
     build: ./projects/sales-insights
     ports:
-      - "8051:8051"
+      - "127.0.0.1:8051:8051"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8051/healthz', timeout=2)"]
       interval: 5s
@@ -27,7 +28,7 @@ services:
   northstar:
     build: ./projects/uptime-sentinel
     ports:
-      - "8052:8052"
+      - "127.0.0.1:8052:8052"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8052/healthz', timeout=2)"]
       interval: 5s
@@ -42,10 +43,13 @@ services:
         MARKETLENS_URL: http://marketlens:8051
         NORTHSTAR_URL: http://northstar:8052
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      DATABASE_URL: postgresql://postgres:localdev@db:5432/flowpilot
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set a URL-safe POSTGRES_PASSWORD in .env}@db:5432/flowpilot
       AUTO_SEED: "true"
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Set BOOTSTRAP_ADMIN_EMAIL in .env}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set a unique BOOTSTRAP_ADMIN_PASSWORD in .env (12+ characters)}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-}
       PORT: "3000"
     depends_on:
       db:
@@ -54,6 +58,12 @@ services:
         condition: service_healthy
       northstar:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     restart: unless-stopped
 
 volumes:

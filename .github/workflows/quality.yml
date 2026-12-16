@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm audit
@@ -42,3 +42,41 @@ jobs:
       - name: Compile sources
         working-directory: ${{ matrix.project }}
         run: python -m compileall -q .
+
+  postgres:
+    name: PostgreSQL migration and tenant isolation integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      POSTGRES_TEST_ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      ALLOW_DESTRUCTIVE_TEST_DATABASES: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Test clean migration, legacy upgrade, tenant isolation, CSRF and session revocation
+        run: npm run test:postgres
+
+  compose:
+    name: Docker Compose integration and recovery
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build, connect services, and verify database recovery
+        run: bash scripts/test-compose.sh

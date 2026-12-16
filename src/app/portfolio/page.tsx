@@ -137,7 +137,7 @@ export default function PortfolioPage() {
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {criteria.map(([title, description]) => <Panel key={title} className="min-h-36"><div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600"><Check className="size-3.5" /></span><h3 className="text-sm font-semibold">{title}</h3></div><p className="mt-2 text-xs leading-5 text-muted-foreground">{description}</p></Panel>)}
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">Production boundary remains explicit: FlowPilot is a single-tenant demo without authentication; the Python services are local, configured-target tools.</p>
+        <p className="mt-3 text-xs text-muted-foreground">FlowPilot workspace routes require administrator-provisioned sign-in and tenant-scoped data access; the Python services remain local, configured-target tools.</p>
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[1fr_1fr]">

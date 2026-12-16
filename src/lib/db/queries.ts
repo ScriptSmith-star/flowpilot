@@ -28,34 +28,34 @@ function splitDefinition(def: WorkflowDefinition) {
   };
 }
 
-export async function getWorkflow(id: string): Promise<WorkflowRow | null> {
-  const [row] = await db.select().from(workflows).where(eq(workflows.id, id)).limit(1);
+export async function getWorkflow(id: string, tenantId: string): Promise<WorkflowRow | null> {
+  const [row] = await db.select().from(workflows).where(and(eq(workflows.id, id), eq(workflows.tenantId, tenantId))).limit(1);
   return row ?? null;
 }
 
-export async function createWorkflow(def: WorkflowDefinition, id?: string): Promise<WorkflowRow> {
+export async function createWorkflow(def: WorkflowDefinition, tenantId: string, id?: string): Promise<WorkflowRow> {
   const [row] = await db
     .insert(workflows)
-    .values({ id: id ?? newId("wf"), ...splitDefinition(def) })
+    .values({ id: id ?? newId("wf"), tenantId, ...splitDefinition(def) })
     .returning();
   return row;
 }
 
-export async function updateWorkflow(id: string, def: WorkflowDefinition): Promise<WorkflowRow | null> {
-  const existing = await getWorkflow(id);
+export async function updateWorkflow(id: string, def: WorkflowDefinition, tenantId: string): Promise<WorkflowRow | null> {
+  const existing = await getWorkflow(id, tenantId);
   if (!existing) return null;
   const next = splitDefinition(def);
   const changed = JSON.stringify(existing.definition) !== JSON.stringify(next.definition);
   const [row] = await db
     .update(workflows)
     .set({ ...next, version: changed ? existing.version + 1 : existing.version, updatedAt: new Date() })
-    .where(eq(workflows.id, id))
+    .where(and(eq(workflows.id, id), eq(workflows.tenantId, tenantId)))
     .returning();
   return row;
 }
 
-export async function deleteWorkflow(id: string): Promise<boolean> {
-  const res = await db.delete(workflows).where(eq(workflows.id, id)).returning({ id: workflows.id });
+export async function deleteWorkflow(id: string, tenantId: string): Promise<boolean> {
+  const res = await db.delete(workflows).where(and(eq(workflows.id, id), eq(workflows.tenantId, tenantId))).returning({ id: workflows.id });
   return res.length > 0;
 }
 
@@ -80,13 +80,14 @@ export interface WorkflowListItem extends WorkflowRow {
   runCount: number;
 }
 
-export async function listWorkflows(): Promise<WorkflowListItem[]> {
+export async function listWorkflows(tenantId: string): Promise<WorkflowListItem[]> {
   const [rows, counts, latestRuns] = await Promise.all([
-    db.select().from(workflows).orderBy(workflows.createdAt),
-    db.select({ workflowId: runs.workflowId, runCount: count() }).from(runs).groupBy(runs.workflowId),
+    db.select().from(workflows).where(eq(workflows.tenantId, tenantId)).orderBy(workflows.createdAt),
+    db.select({ workflowId: runs.workflowId, runCount: count() }).from(runs).where(eq(runs.tenantId, tenantId)).groupBy(runs.workflowId),
     db
       .selectDistinctOn([runs.workflowId], { id: runs.id, workflowId: runs.workflowId, status: runs.status, createdAt: runs.createdAt })
       .from(runs)
+      .where(eq(runs.tenantId, tenantId))
       .orderBy(runs.workflowId, desc(runs.createdAt)),
   ]);
   const countByWorkflow = new Map(counts.map((row) => [row.workflowId, Number(row.runCount)]));
@@ -113,8 +114,8 @@ export interface RunFilters {
   pageSize?: number;
 }
 
-export async function listRuns(f: RunFilters) {
-  const conds: SQL[] = [];
+export async function listRuns(f: RunFilters, tenantId: string) {
+  const conds: SQL[] = [eq(runs.tenantId, tenantId)];
   if (f.status) {
     const list = f.status.split(",").filter(Boolean);
     if (list.length) conds.push(inArray(runs.status, list));
@@ -140,13 +141,13 @@ export async function listRuns(f: RunFilters) {
   return { runs: rows as RunSummary[], total: totalCount, page, pageSize };
 }
 
-export async function getRun(id: string): Promise<RunRow | null> {
-  const [row] = await db.select().from(runs).where(eq(runs.id, id)).limit(1);
+export async function getRun(id: string, tenantId: string): Promise<RunRow | null> {
+  const [row] = await db.select().from(runs).where(and(eq(runs.id, id), eq(runs.tenantId, tenantId))).limit(1);
   return row ?? null;
 }
 
-export async function getStepRuns(runId: string): Promise<StepRunRecord[]> {
-  const rows = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId)).orderBy(stepRuns.position);
+export async function getStepRuns(runId: string, tenantId: string): Promise<StepRunRecord[]> {
+  const rows = await db.select().from(stepRuns).where(and(eq(stepRuns.runId, runId), eq(stepRuns.tenantId, tenantId))).orderBy(stepRuns.position);
   return rows.map(toStepRecord);
 }
 
@@ -174,6 +175,7 @@ function toStepRecord(r: StepRunRow): StepRunRecord {
 
 export async function insertRunWithSteps(p: {
   id: string;
+  tenantId: string;
   workflowId: string;
   workflow: EngineWorkflow;
   workflowVersion: number;
@@ -184,6 +186,7 @@ export async function insertRunWithSteps(p: {
   await db.transaction(async (tx) => {
     await tx.insert(runs).values({
       id: p.id,
+      tenantId: p.tenantId,
       workflowId: p.workflowId,
       workflowName: p.workflow.name,
       workflowVersion: p.workflowVersion,
@@ -196,6 +199,7 @@ export async function insertRunWithSteps(p: {
     await tx.insert(stepRuns).values(
       p.workflow.steps.map((s, i) => ({
         id: newId("sr"),
+        tenantId: p.tenantId,
         runId: p.id,
         stepId: s.id,
         name: s.name,
@@ -209,28 +213,30 @@ export async function insertRunWithSteps(p: {
 }
 
 /** Postgres-backed EngineStore: every engine state change is persisted immediately. */
-export const dbStore: EngineStore = {
-  async updateRun(runId: string, patch: RunPatch) {
-    await db.update(runs).set(patch).where(eq(runs.id, runId));
-  },
-  async updateStepRun(runId: string, stepId: string, patch: StepRunPatch) {
-    await db
-      .update(stepRuns)
-      .set(patch)
-      .where(and(eq(stepRuns.runId, runId), eq(stepRuns.stepId, stepId)));
-  },
-};
+export function createDbStore(tenantId: string): EngineStore {
+  return {
+    async updateRun(runId: string, patch: RunPatch) {
+      await db.update(runs).set(patch).where(and(eq(runs.id, runId), eq(runs.tenantId, tenantId)));
+    },
+    async updateStepRun(runId: string, stepId: string, patch: StepRunPatch) {
+      await db
+        .update(stepRuns)
+        .set(patch)
+        .where(and(eq(stepRuns.runId, runId), eq(stepRuns.tenantId, tenantId), eq(stepRuns.stepId, stepId)));
+    },
+  };
+}
 
-export async function markRunCancelled(runId: string) {
+export async function markRunCancelled(runId: string, tenantId: string) {
   await db
     .update(runs)
     .set({ status: "cancelled", error: "Run was cancelled", finishedAt: new Date() })
-    .where(and(eq(runs.id, runId), inArray(runs.status, ["queued", "running"])));
-  await db.update(stepRuns).set({ status: "skipped" }).where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, ["pending"])));
+    .where(and(eq(runs.id, runId), eq(runs.tenantId, tenantId), inArray(runs.status, ["queued", "running"])));
+  await db.update(stepRuns).set({ status: "skipped" }).where(and(eq(stepRuns.runId, runId), eq(stepRuns.tenantId, tenantId), inArray(stepRuns.status, ["pending"])));
   await db
     .update(stepRuns)
     .set({ status: "failed", error: { message: "Run was cancelled", code: "CANCELLED" }, finishedAt: new Date() })
-    .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, ["running", "retrying"])));
+    .where(and(eq(stepRuns.runId, runId), eq(stepRuns.tenantId, tenantId), inArray(stepRuns.status, ["running", "retrying"])));
 }
 
 /** On boot: anything still "running"/"queued" belonged to a dead process. */
@@ -252,15 +258,15 @@ export async function recoverStuckRuns(): Promise<number> {
 }
 
 /* ------------------------------- outbox -------------------------------- */
-export async function addOutbox(m: { runId: string; to: string; subject: string; body: string }) {
+export async function addOutbox(m: { tenantId: string; runId: string; to: string; subject: string; body: string }) {
   const id = newId("msg");
-  await db.insert(outbox).values({ id, runId: m.runId, toAddress: m.to, subject: m.subject, body: m.body });
+  await db.insert(outbox).values({ id, tenantId: m.tenantId, runId: m.runId, toAddress: m.to, subject: m.subject, body: m.body });
   return { id };
 }
 
-export async function listOutbox(requestedPage = 1, requestedSize = 30) {
+export async function listOutbox(tenantId: string, requestedPage = 1, requestedSize = 30) {
   const pageSize = Math.min(100, Math.max(1, Number.isFinite(requestedSize) ? Math.trunc(requestedSize) : 30));
-  const [{ total }] = await db.select({ total: count() }).from(outbox);
+  const [{ total }] = await db.select({ total: count() }).from(outbox).where(eq(outbox.tenantId, tenantId));
   const totalCount = Number(total);
   const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? Math.trunc(requestedPage) : 1), Math.max(1, Math.ceil(totalCount / pageSize)));
   const rows = await db
@@ -274,7 +280,8 @@ export async function listOutbox(requestedPage = 1, requestedSize = 30) {
       workflowName: runs.workflowName,
     })
     .from(outbox)
-    .leftJoin(runs, eq(runs.id, outbox.runId))
+    .leftJoin(runs, and(eq(runs.id, outbox.runId), eq(runs.tenantId, tenantId)))
+    .where(eq(outbox.tenantId, tenantId))
     .orderBy(desc(outbox.createdAt))
     .limit(pageSize)
     .offset((page - 1) * pageSize);
@@ -282,9 +289,9 @@ export async function listOutbox(requestedPage = 1, requestedSize = 30) {
 }
 
 /* ------------------------------ dashboard ------------------------------ */
-export async function getDashboardStats() {
+export async function getDashboardStats(tenantId: string) {
   const since = new Date(Date.now() - 7 * 24 * 3600 * 1000);
-  const rows = await db.select(runSummaryColumns).from(runs).where(gte(runs.createdAt, since)).orderBy(desc(runs.createdAt));
+  const rows = await db.select(runSummaryColumns).from(runs).where(and(eq(runs.tenantId, tenantId), gte(runs.createdAt, since))).orderBy(desc(runs.createdAt));
   const finished = rows.filter((r) => ["success", "failed", "partial", "cancelled"].includes(r.status));
   const ok = finished.filter((r) => r.status === "success").length;
   const durations = finished.map((r) => r.durationMs).filter((d): d is number => typeof d === "number");
@@ -316,8 +323,8 @@ export async function getDashboardStats() {
   };
 }
 
-export async function countAll() {
-  const [w] = await db.select({ c: count() }).from(workflows);
-  const [r] = await db.select({ c: count() }).from(runs);
+export async function countAll(tenantId: string) {
+  const [w] = await db.select({ c: count() }).from(workflows).where(eq(workflows.tenantId, tenantId));
+  const [r] = await db.select({ c: count() }).from(runs).where(eq(runs.tenantId, tenantId));
   return { workflows: Number(w.c), runs: Number(r.c) };
 }
