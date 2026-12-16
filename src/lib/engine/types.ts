@@ -66,6 +66,7 @@ export type LookupFn = (hostname: string) => Promise<{ address: string; family: 
 
 export interface EngineServices {
   addOutbox(msg: { runId: string; to: string; subject: string; body: string }): Promise<{ id: string }>;
+  tenantId?: string;
   fetchImpl?: typeof fetch;
   lookup?: LookupFn;
 }

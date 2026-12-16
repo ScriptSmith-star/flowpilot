@@ -1,10 +1,14 @@
+import { route } from "@/lib/api";
+import { requireRequestSession } from "@/lib/auth";
 import { routeDemo } from "@/lib/demo/handlers";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: Request) {
-  return routeDemo(req);
-}
-export async function POST(req: Request) {
-  return routeDemo(req);
-}
+export const GET = route(async (req: Request) => {
+  const session = await requireRequestSession(req);
+  return routeDemo(req, session.tenantId);
+});
+export const POST = route(async (req: Request) => {
+  const session = await requireRequestSession(req);
+  return routeDemo(req, session.tenantId);
+});

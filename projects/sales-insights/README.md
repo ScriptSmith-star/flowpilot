@@ -15,7 +15,7 @@ Open `http://127.0.0.1:8051`. To analyze your own file:
 python3 -m sales_insights.app --csv /absolute/path/to/sales.csv --port 8051
 ```
 
-The required CSV columns are `date,order_id,product,quantity,unit_price,region`; dates must be `YYYY-MM-DD`, quantities positive integers, and prices non-negative. The service binds to `0.0.0.0` for container/preview compatibility. Use only trusted local datasets; do not publish the development server with private data.
+The required CSV columns are `date,order_id,product,quantity,unit_price,region`; dates must be `YYYY-MM-DD`, quantities positive integers, and prices non-negative. The standalone server binds to `127.0.0.1` by default. Docker overrides this with `--host 0.0.0.0` inside its private Compose network, while the published host port remains loopback-only. Do not publish the development server with private data.
 
 ## API
 

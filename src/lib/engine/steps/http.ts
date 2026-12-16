@@ -119,7 +119,7 @@ registerStep({
     }
     const init = { method, headers, body, signal: ctx.signal };
     const safe = url.startsWith(INTERNAL_PREFIX)
-      ? { response: await internalFetch(url, init), dispose: async () => {} }
+      ? { response: await internalFetch(url, { ...init, tenantId: ctx.services.tenantId }), dispose: async () => {} }
       : await safeFetch(url, init, ctx.services);
     const { response: res, dispose } = safe;
     let text: string;

@@ -1,4 +1,5 @@
 import { route } from "@/lib/api";
+import { requireRequestSession } from "@/lib/auth";
 import { listRuns } from "@/lib/db/queries";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,7 @@ function date(v: string | null, endOfDay = false): Date | undefined {
 }
 
 export const GET = route(async (req: Request) => {
+  const session = await requireRequestSession(req);
   const sp = new URL(req.url).searchParams;
   const result = await listRuns({
     status: sp.get("status") || undefined,
@@ -19,6 +21,6 @@ export const GET = route(async (req: Request) => {
     to: date(sp.get("to"), true),
     page: Number(sp.get("page") ?? 1) || 1,
     pageSize: Number(sp.get("pageSize") ?? 15) || 15,
-  });
+  }, session.tenantId);
   return Response.json(result);
 });
