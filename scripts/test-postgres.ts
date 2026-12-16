@@ -95,7 +95,8 @@ async function dropDatabase(name: string) {
   await admin.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(name)}`).catch(() => undefined);
 }
 
-try {
+async function main() {
+  try {
   await admin.connect();
   adminConnected = true;
   await admin.query(`CREATE DATABASE ${quoteIdentifier(cleanDbName)}`);
@@ -126,3 +127,9 @@ try {
   }
   await admin.end().catch(() => undefined);
 }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
