@@ -4,6 +4,7 @@ import { EmptyState, PageHeader } from "@/components/ui-bits";
 import { WorkflowCard } from "@/components/workflow-card";
 import { buttonVariants } from "@/components/ui/button";
 import { listWorkflows } from "@/lib/db/queries";
+import { requirePageSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import type { WorkflowBody } from "@/lib/validation/workflow";
 
@@ -11,7 +12,8 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Workflows" };
 
 export default async function WorkflowsPage() {
-  const workflows = await listWorkflows();
+  const session = await requirePageSession();
+  const workflows = await listWorkflows(session.tenantId);
   return (
     <>
       <PageHeader

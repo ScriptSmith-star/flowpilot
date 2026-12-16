@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Inbox, LayoutDashboard, Menu, Moon, Play, Plus, Search, Sun, Workflow, X, History, PanelsTopLeft } from "lucide-react";
+import { BookOpen, Inbox, LayoutDashboard, LogOut, Menu, Moon, Play, Plus, Search, Sun, Workflow, X, History, PanelsTopLeft, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import { useHydrated } from "@/lib/use-hydrated";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { csrfFetch } from "@/lib/client";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -15,6 +16,7 @@ const NAV = [
   { href: "/workflows", label: "Workflows", icon: Workflow },
   { href: "/runs", label: "Runs", icon: History },
   { href: "/outbox", label: "Outbox", icon: Inbox },
+  { href: "/settings", label: "Workspace settings", icon: Settings },
   { href: "/docs", label: "Docs", icon: BookOpen },
 ];
 
@@ -120,6 +122,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           </form>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
+            {pathname !== "/login" && <Button variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={async () => {
+              const response = await csrfFetch("/api/auth/logout", { method: "POST" });
+              if (response.ok) { router.replace("/login"); router.refresh(); }
+            }}><LogOut /></Button>}
             <Link href="/workflows/new" className={cn(buttonVariants({ size: "lg" }), "bg-accent-gradient text-white hover:opacity-90")}>
               <Plus />
               <span className="hidden sm:inline">New workflow</span>

@@ -1,4 +1,5 @@
 import { inArray } from "drizzle-orm";
+import { BOOTSTRAP_TENANT } from "@/lib/auth";
 import { db } from "@/db";
 import { outbox, runs, stepRuns, workflows } from "@/db/schema";
 import { countAll } from "@/lib/db/queries";
@@ -30,8 +31,12 @@ interface Hist {
 }
 
 const BASE_MS: Record<string, number> = { http_request: 420, transform: 6, condition: 3, delay: 500, notify: 18, log: 2 };
+const tenantWorkflowId = (tenantId: string, id: string) => tenantId === BOOTSTRAP_TENANT ? id : `${tenantId}_${id}`;
+const tenantRunId = (tenantId: string, id: string) => tenantId === BOOTSTRAP_TENANT ? id : `run_seed_${tenantId}_${id.replace(/^run_seed_/, "")}`;
 
-async function insertHistory(h: Hist) {
+async function insertHistory(h: Hist, tenantId: string) {
+  const runId = tenantRunId(tenantId, h.id);
+  const workflowId = tenantWorkflowId(tenantId, h.wf.id);
   const def = h.wf.definition;
   const snapshot: EngineWorkflow = { name: def.name, description: def.description, icon: def.icon, inputs: def.inputs, steps: def.steps, output: def.output };
   const start = Date.now() - h.ageHours * 3600_000;
@@ -42,7 +47,7 @@ async function insertHistory(h: Hist) {
   const outboxRows: (typeof outbox.$inferInsert)[] = [];
 
   def.steps.forEach((s, i) => {
-    const base = { id: `sr_${h.id}_${s.id}`.slice(0, 40), runId: h.id, stepId: s.id, name: s.name, type: s.type, position: i, maxAttempts: s.retry?.maxAttempts ?? 1 };
+    const base = { id: `sr_${runId}_${s.id}`.slice(0, 40), tenantId, runId, stepId: s.id, name: s.name, type: s.type, position: i, maxAttempts: s.retry?.maxAttempts ?? 1 };
     if (halted) {
       stepRows.push({ ...base, status: "skipped" });
       return;
@@ -89,8 +94,8 @@ async function insertHistory(h: Hist) {
     const msg = h.messages?.[s.id];
     const output = h.outputs[s.id] ?? {};
     if (msg) {
-      const id = `msg_${h.id}_${s.id}`.slice(0, 40);
-      outboxRows.push({ id, runId: h.id, toAddress: msg.to, subject: msg.subject, body: msg.body, createdAt: new Date(t) });
+      const id = `msg_${runId}_${s.id}`.slice(0, 40);
+      outboxRows.push({ id, tenantId, runId, toAddress: msg.to, subject: msg.subject, body: msg.body, createdAt: new Date(t) });
       (output as Record<string, unknown>).messageId = id;
     }
     stepRows.push({
@@ -112,8 +117,9 @@ async function insertHistory(h: Hist) {
   await db
     .insert(runs)
     .values({
-      id: h.id,
-      workflowId: h.wf.id,
+      id: runId,
+      tenantId,
+      workflowId,
       workflowName: def.name,
       workflowVersion: 1,
       workflowSnapshot: snapshot,
@@ -279,29 +285,31 @@ const HISTORY: Hist[] = [
 ];
 
 /** Idempotent: upserts the demo workflows and (once) inserts the historical runs. */
-export async function seedDatabase(): Promise<{ workflows: number; runs: number }> {
+export async function seedDatabase(tenantId = BOOTSTRAP_TENANT): Promise<{ workflows: number; runs: number }> {
   for (const w of SEED_WORKFLOWS) {
     const d = w.definition;
     const definition = { inputs: d.inputs, steps: d.steps, output: d.output };
+    const id = tenantWorkflowId(tenantId, w.id);
     await db
       .insert(workflows)
-      .values({ id: w.id, name: d.name, description: d.description, icon: d.icon, definition })
-      .onConflictDoUpdate({ target: workflows.id, set: { name: d.name, description: d.description, icon: d.icon, definition, updatedAt: new Date() } });
+      .values({ id, tenantId, name: d.name, description: d.description, icon: d.icon, definition })
+      .onConflictDoUpdate({ target: workflows.id, set: { tenantId, name: d.name, description: d.description, icon: d.icon, definition, updatedAt: new Date() } });
   }
-  const existing = await db.select({ id: runs.id }).from(runs).where(inArray(runs.id, HISTORY.map((h) => h.id)));
+  const seedRunIds = HISTORY.map((h) => tenantRunId(tenantId, h.id));
+  const existing = await db.select({ id: runs.id }).from(runs).where(inArray(runs.id, seedRunIds));
   const have = new Set(existing.map((e) => e.id));
   let inserted = 0;
   for (const h of HISTORY) {
-    if (have.has(h.id)) continue;
-    await insertHistory(h);
+    if (have.has(tenantRunId(tenantId, h.id))) continue;
+    await insertHistory(h, tenantId);
     inserted++;
   }
   return { workflows: SEED_WORKFLOWS.length, runs: inserted };
 }
 
-export async function seedIfEmpty(): Promise<boolean> {
-  const c = await countAll();
+export async function seedIfEmpty(tenantId = BOOTSTRAP_TENANT): Promise<boolean> {
+  const c = await countAll(tenantId);
   if (c.workflows > 0 || c.runs > 0) return false;
-  await seedDatabase();
+  await seedDatabase(tenantId);
   return true;
 }

@@ -4,7 +4,7 @@ FlowPilot is a working workflow-automation app: define a workflow as JSON (or wi
 
 > Built as a portfolio piece to show business-process automation end to end. Only the **Outbox** (email/Slack) is simulated — and the UI says so. Everything else (HTTP calls, JSONata, retries, timeouts, cancellation, persistence) is real.
 >
-> **Deployment boundary:** this is a single-tenant demonstration app, not a hardened multi-user service. It has no authentication, workflow executions run in-process, and the documented long-running Node host / single-instance constraints apply. Put it behind an authenticated network boundary before exposing it to untrusted users.
+> **Security boundary:** workflow APIs and workspace pages require a database-backed login and every persisted workflow, run, step, dashboard, and outbox query is scoped to the active tenant. The first administrator is provisioned from `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`; use unique production credentials and HTTPS. Workflow executions run in-process, so deploy with appropriate resource limits and operational monitoring.
 
 ## Product highlights
 
@@ -13,28 +13,32 @@ FlowPilot is a working workflow-automation app: define a workflow as JSON (or wi
 - **A real execution engine:** ordered steps, timeouts, bounded retries with backoff, cancellation, error policies, resumable failures, and persisted per-attempt logs.
 - **A transparent demo boundary:** HTTP and data transforms execute for real; notification delivery is intentionally simulated and clearly labeled in the Outbox.
 
-## Three-project portfolio
+## Portfolio projects and FlowPilot demos
 
-The `/portfolio` page is the visual overview, with two live embedded Python demos and a captioned MP4 reel. Each product also runs independently:
+The `/portfolio` page presents three distinct runnable portfolio projects, with two live embedded Python demos and a captioned MP4 reel. Separately, FlowPilot ships three illustrative sample workflows (lead processing, daily currency report, and resilient API demo); these are demonstrations inside one FlowPilot product, not three separate FlowPilot products. Each portfolio project runs independently:
 
 | Product | What it demonstrates | Run it |
 | --- | --- | --- |
-| FlowPilot | Full-stack workflow orchestration, retries and recovery | `docker compose up --build` |
+| FlowPilot | Full-stack workflow orchestration, retries and recovery | `cp .env.example .env && docker compose up --build` |
 | MarketLens | Python CSV validation, sales aggregation, dashboard + JSON API | `cd projects/sales-insights && python3 -m sales_insights.app` |
 | Northstar | Python concurrent endpoint monitoring, history + status API | `cd projects/uptime-sentinel && python3 -m uptime_sentinel.app` |
 
-Compose starts all three services and PostgreSQL. Open the portfolio at `http://localhost:3000/portfolio`, MarketLens at `http://localhost:8051`, and Northstar at `http://localhost:8052`. The Python projects use only the standard library. Their separate READMEs document endpoints, input formats and security boundaries.
+Compose starts the app, its two Python demo services, and PostgreSQL. All published HTTP ports bind to loopback (`127.0.0.1`) only; this limits accidental LAN/internet exposure but is **not authentication**. Open the portfolio at `http://localhost:3000/portfolio`, MarketLens at `http://localhost:8051`, and Northstar at `http://localhost:8052`. The Python projects use only the standard library. Their separate READMEs document endpoints, input formats and security boundaries.
 
 `npm run test:all` runs the Node quality gates plus both offline Python test suites. GitHub Actions also runs a full dependency audit and the production web build. The project-specific scope estimate and tailored client proposal are in `SCOPE_ESTIMATES.fa.md` and `TECHNICAL_PROPOSAL.fa.md`.
 
 ## Quick start
 
-For the **whole portfolio and all three live services**, Docker Compose is the shortest path:
+Use Node.js 24 for local FlowPilot development (`.nvmrc`; enforced by `package.json`, CI, and Docker). For the **whole portfolio and all three live services**, Docker Compose is the shortest path:
 
 ```bash
+cp .env.example .env
+# Set a URL-safe POSTGRES_PASSWORD and unique bootstrap admin credentials in .env.
 docker compose up --build
+# The app container applies the idempotent SQL migration before startup.
+# Published ports are loopback-only (127.0.0.1).
 # Portfolio: http://localhost:3000/portfolio
-# FlowPilot: http://localhost:3000
+# FlowPilot sign-in: http://localhost:3000/login
 # MarketLens: http://localhost:8051
 # Northstar: http://localhost:8052
 ```
@@ -43,13 +47,19 @@ For FlowPilot alone without Compose:
 
 ```bash
 npm ci
-cp .env.example .env  # point DATABASE_URL at your PostgreSQL instance
-npm run db:push
+cp .env.example .env  # set DATABASE_URL to PostgreSQL and replace the bootstrap credentials
+npm run db:migrate
 npm run seed
 npm run dev
 ```
 
 The Python projects can each run directly with Python 3.11+ and no package installation. No API keys are required.
+
+## Authentication and workspace access
+
+The first administrator is created on app startup from `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` after the SQL migration succeeds. Passwords are stored as salted scrypt hashes; browser sessions are random, database-backed, and stored by token hash. The administrator can create additional workspaces and provision user/admin accounts in **Workspace settings**; accounts are not emailed, so share initial passwords through a separate secure channel. Users can only read and execute data within a workspace they belong to, and workflow create/update/delete operations require the workspace admin role. `AUTH_COOKIE_SECURE` defaults to `true` in production and should stay enabled behind HTTPS; disable it only for local HTTP-only test setups.
+
+The SQL migration assigns pre-existing workflows, runs, step runs, and outbox messages to the `tenant_default` workspace without deleting or rewriting their business data. New workspaces start with no data. The workflow engine still runs in-process, so use a single app instance until a durable worker/queue is introduced.
 
 > **Stack note:** the spec asked for SQLite/libSQL. This project ships on **PostgreSQL via Drizzle ORM** because that is what the target sandbox/host provides (Next.js 16 App Router, TypeScript strict, Tailwind v4, shadcn/ui, recharts, framer-motion, zod, JSONata, SWR). The engine itself is database-agnostic: it talks to an `EngineStore` interface (`src/lib/engine/types.ts`); swapping the store implementation in `src/lib/db/queries.ts` is all that is needed for another database.
 
@@ -96,7 +106,7 @@ scripts/test-all.sh        all Node + Python quality gates
 6. **Cancel** — an `AbortController` per active run is checked between steps and aborts the in-flight step.
 7. **Re-run / Resume** — rerun reuses the stored input and workflow snapshot. Resume (`planResume`) reuses the outputs of all steps before the first failed one (shown as “success (reused)”) and executes from the failed step on.
 8. **Crash safety** — `instrumentation.ts` marks runs left in `running`/`queued` as `failed` with “Server restarted during execution” on boot.
-9. **SSRF and payload limits** — `http_request` resolves DNS, blocks private/reserved/special-use IPv4 and IPv6 ranges, and pins the outbound socket to the exact checked DNS answers to prevent rebinding (rechecked on every redirect hop); empty DNS answers fail closed. Responses are capped at 1 MiB to keep a single workflow from exhausting server memory. The built-in `/api/demo/*` endpoints are reachable only through the `internal:` prefix, which dispatches in-process.
+9. **SSRF and payload limits** — `http_request` resolves DNS, blocks private/reserved/special-use IPv4 and IPv6 ranges, and pins the outbound socket to the exact checked DNS answers to prevent rebinding (rechecked on every redirect hop); empty DNS answers fail closed. Responses are capped at 1 MiB to keep a single workflow from exhausting server memory. Direct `/api/demo/*` route access requires a session; workflow steps using `internal:/api/demo/*` dispatch in-process without a network request.
 
 ## How to add a step type (plugin-style registry)
 
@@ -127,10 +137,14 @@ FlowPilot executes runs **in-process on the Node server after the HTTP response 
 
 ```bash
 docker build -t flowpilot .
-docker run -p 3000:3000 -e DATABASE_URL=postgresql://user:pass@host:5432/db flowpilot
+docker run -p 127.0.0.1:3000:3000 \
+  -e DATABASE_URL=postgresql://user:pass@host:5432/db \
+  -e BOOTSTRAP_ADMIN_EMAIL=admin@example.com \
+  -e BOOTSTRAP_ADMIN_PASSWORD='use-a-unique-12-character-or-longer-secret' \
+  flowpilot
 ```
 
-The container pushes the schema on start and the server seeds an empty database (`AUTO_SEED=false` disables this). Run a single instance (cancellation uses in-process controllers).
+The container applies the explicit idempotent migration on start, and the server seeds an empty database (`AUTO_SEED=false` disables seeding). Run a single instance (cancellation uses in-process controllers). Compose and this example bind to loopback only. JSONata expressions run in a terminable Worker Thread with a 5-second deadline, V8 worker memory limits, a 2 MiB context cap, and run-cancellation termination. This is defense-in-depth, not a full OS/container sandbox; use infrastructure limits and review before admitting untrusted workloads.
 
 ## Demo script (5 minutes for a client)
 
@@ -144,4 +158,4 @@ The container pushes the schema on start and the server seeds an empty database 
 
 ## Testing
 
-`npm run test:all` runs all **92 automated tests**: 82 Vitest tests for API/engine behavior and five `unittest` tests in each independent Python product. It then runs TypeScript checks and ESLint. GitHub Actions also builds the Next.js app and compiles each Python project. Python network probes are injected in tests, so the suites stay offline. Database-backed route integration should additionally be run against a disposable PostgreSQL instance before production use. Regenerate the silent captioned reel with `pip install -r requirements-video.txt && python scripts/build-portfolio-video.py`.
+`npm run test:all` runs the Vitest and Python unit suites, TypeScript checks, ESLint, and Python compilation. The full suite and production build are run before deployment; the Compose integration test exercises auth, service routing, and restart recovery in CI. Docker is not installed in this local sandbox, so Compose integration has not been verified here. The unit and build checks do not substitute for a production security review. Regenerate the silent captioned reel with `pip install -r requirements-video.txt && python scripts/build-portfolio-video.py`.

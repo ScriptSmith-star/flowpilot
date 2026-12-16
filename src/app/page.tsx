@@ -11,6 +11,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { SEED_WORKFLOWS } from "@/lib/seed/workflows";
 import { cn } from "@/lib/utils";
 import type { WorkflowBody } from "@/lib/validation/workflow";
+import { requirePageSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -29,8 +30,9 @@ function Kpi({ icon, label, value, hint, tone }: { icon: React.ReactNode; label:
 
 export default async function DashboardPage() {
   if (!process.env.DATABASE_URL) redirect("/portfolio");
+  const session = await requirePageSession();
   const { getDashboardStats, listWorkflows } = await import("@/lib/db/queries");
-  const [stats, workflows] = await Promise.all([getDashboardStats(), listWorkflows()]);
+  const [stats, workflows] = await Promise.all([getDashboardStats(session.tenantId), listWorkflows(session.tenantId)]);
   const seedIds = new Set(SEED_WORKFLOWS.map((w) => w.id));
   const ranWorkflow = stats.recent.some((r) => !r.id.startsWith("run_seed_"));
   const builtWorkflow = workflows.some((w) => !seedIds.has(w.id));

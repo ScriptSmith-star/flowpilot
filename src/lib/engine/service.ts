@@ -1,5 +1,5 @@
 import { ApiError } from "@/lib/api";
-import { addOutbox, dbStore, getRun, getStepRuns, insertRunWithSteps, markRunCancelled } from "@/lib/db/queries";
+import { addOutbox, createDbStore, getRun, getStepRuns, insertRunWithSteps, markRunCancelled } from "@/lib/db/queries";
 import { newId } from "@/lib/ids";
 import { validateInput } from "@/lib/validation/input";
 import { executeRun } from "./runner";
@@ -11,6 +11,7 @@ const active = (g.__flowpilotActive ??= new Map<string, AbortController>());
 
 export interface StartRunParams {
   workflow: EngineWorkflow;
+  tenantId: string;
   workflowId: string;
   workflowVersion: number;
   /** Raw (unvalidated) input from a form/API caller. */
@@ -34,6 +35,7 @@ export async function startRun(p: StartRunParams): Promise<string> {
   const runId = newId("run");
   await insertRunWithSteps({
     id: runId,
+    tenantId: p.tenantId,
     workflowId: p.workflowId,
     workflow: p.workflow,
     workflowVersion: p.workflowVersion,
@@ -45,13 +47,13 @@ export async function startRun(p: StartRunParams): Promise<string> {
   active.set(runId, controller);
   setImmediate(() => {
     executeRun({
-      store: dbStore,
+      store: createDbStore(p.tenantId),
       runId,
       workflow: p.workflow,
       input: values,
       reuse: p.reuse,
       signal: controller.signal,
-      services: { addOutbox },
+      services: { tenantId: p.tenantId, addOutbox: (message) => addOutbox({ ...message, tenantId: p.tenantId }) },
     })
       .catch((e) => console.error(`[engine] run ${runId} crashed`, e))
       .finally(() => active.delete(runId));
@@ -59,17 +61,18 @@ export async function startRun(p: StartRunParams): Promise<string> {
   return runId;
 }
 
-async function loadOriginal(runId: string) {
-  const run = await getRun(runId);
+async function loadOriginal(runId: string, tenantId: string) {
+  const run = await getRun(runId, tenantId);
   if (!run) throw new ApiError(404, "RUN_NOT_FOUND", `Run ${runId} not found`);
   return run;
 }
 
-export async function rerunRun(runId: string, inputOverride?: Record<string, unknown>) {
-  const run = await loadOriginal(runId);
+export async function rerunRun(runId: string, tenantId: string, inputOverride?: Record<string, unknown>) {
+  const run = await loadOriginal(runId, tenantId);
   const workflow = run.workflowSnapshot as EngineWorkflow;
   return startRun({
     workflow,
+    tenantId,
     workflowId: run.workflowId,
     workflowVersion: run.workflowVersion,
     ...(inputOverride ? { input: inputOverride } : { validatedInput: run.input as Record<string, unknown> }),
@@ -78,15 +81,16 @@ export async function rerunRun(runId: string, inputOverride?: Record<string, unk
   });
 }
 
-export async function resumeRun(runId: string, inputOverride?: Record<string, unknown>) {
-  const run = await loadOriginal(runId);
+export async function resumeRun(runId: string, tenantId: string, inputOverride?: Record<string, unknown>) {
+  const run = await loadOriginal(runId, tenantId);
   if (run.status !== "failed" && run.status !== "partial") {
     throw new ApiError(409, "NOT_RESUMABLE", `Only failed or partial runs can be resumed (this run is ${run.status})`);
   }
-  const plan = planResume(await getStepRuns(runId));
+  const plan = planResume(await getStepRuns(runId, tenantId));
   if (!plan) throw new ApiError(409, "NOT_RESUMABLE", "This run has no failed step to resume from");
   return startRun({
     workflow: run.workflowSnapshot as EngineWorkflow,
+    tenantId,
     workflowId: run.workflowId,
     workflowVersion: run.workflowVersion,
     ...(inputOverride ? { input: inputOverride } : { validatedInput: run.input as Record<string, unknown> }),
@@ -96,12 +100,12 @@ export async function resumeRun(runId: string, inputOverride?: Record<string, un
   });
 }
 
-export async function cancelRun(runId: string) {
-  const run = await loadOriginal(runId);
+export async function cancelRun(runId: string, tenantId: string) {
+  const run = await loadOriginal(runId, tenantId);
   if (!["queued", "running"].includes(run.status)) {
     throw new ApiError(409, "NOT_CANCELLABLE", `Run is already ${run.status}`);
   }
   const controller = active.get(runId);
   if (controller) controller.abort();
-  else await markRunCancelled(runId);
+  else await markRunCancelled(runId, tenantId);
 }

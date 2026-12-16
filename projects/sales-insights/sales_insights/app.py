@@ -140,13 +140,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run the MarketLens local sales insights dashboard and API.")
     parser.add_argument("--csv", type=Path, default=DEFAULT_CSV, help="Source CSV file (default: data/sales.csv)")
     parser.add_argument("--port", type=int, default=8051)
+    parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: loopback only)")
     args = parser.parse_args()
     try:
         load_sales(args.csv)
     except DatasetError as error:
         parser.error(str(error))
     LOG.info("MarketLens ready at http://127.0.0.1:%s (CSV: %s)", args.port, args.csv)
-    with make_server("0.0.0.0", args.port, create_app(args.csv)) as server:
+    with make_server(args.host, args.port, create_app(args.csv)) as server:
         server.serve_forever()
 
 
